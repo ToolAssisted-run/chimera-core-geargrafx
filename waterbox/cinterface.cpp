@@ -40,6 +40,7 @@
 /* ---- what patches/0001 asks of the adapter ---- */
 unsigned int gg_chimera_random_seed = 0x12345678u;
 bool gg_chimera_no_sgx = false;
+unsigned char *gg_chimera_scale_buffer; /* patches/0002: in no savestate */
 
 static int g_inputRead;
 /* Chimera's function to call at each read of the controllers, so a Lua
@@ -102,6 +103,13 @@ static const GG_Keys kColToKey[BTN_PER_PAD] = {
 #define FB_H 512
 static uint8_t *g_frame;      /* what Geargrafx draws into */
 static uint32_t *g_videoOut;  /* what Chimera reads */
+/* Both pictures are written whole on every frame drawn, so they are in
+ * memory no savestate holds (alloc_invisible), as is the HuC6260's scratch
+ * picture (patches/0002). In a state, one stored after frames run without
+ * drawing (a Turbo seek's) held the last picture drawn before them, and one
+ * stored while playing the frame's own: the machine was the same but the
+ * states were not the same bytes (2026-12-11). The picture's size is in the
+ * state, and is worked out on every frame, drawn or not. */
 static int g_vwidth = 256, g_vheight = 240;
 /* Turbo: the frontend's choice for the moment, not part of the machine. */
 ECL_INVISIBLE static int g_render = 1;
@@ -240,8 +248,14 @@ ECL_EXPORT int Init(void)
 	gg_chimera_random_seed = (unsigned int)wbx_setting_ulong("randomSeed", 0x12345678u);
 	gg_chimera_no_sgx = g_machine == M_PCE;
 
-	g_frame = (uint8_t *)calloc(FB_W * FB_H, 4);
-	g_videoOut = (uint32_t *)calloc(FB_W * FB_H, 4);
+	g_frame = (uint8_t *)alloc_invisible(FB_W * FB_H * 4);
+	g_videoOut = (uint32_t *)alloc_invisible(FB_W * FB_H * 4);
+	gg_chimera_scale_buffer = (unsigned char *)alloc_invisible(FB_W * FB_H * 4);
+	if (g_frame == NULL || g_videoOut == NULL || gg_chimera_scale_buffer == NULL)
+	{
+		snprintf(g_loadError, sizeof g_loadError, "the pictures do not fit in the invisible heap (waterbox.config memoryLayoutMiB)");
+		return 0;
+	}
 
 	g_core = new GeargrafxCore();
 	g_core->Init(NULL, GG_PIXEL_RGBA8888);
@@ -450,21 +464,25 @@ ECL_EXPORT void FrameAdvance(uint64_t packed)
 	int count = 0;
 	g_core->RunToVBlank(g_frame, g_audio, &count, NULL, g_render != 0);
 	g_nsamples = count / 2;
+	/* The HuC6260 keeps where it draws (nowhere on a frame run without
+	 * drawing) and it is in the state: between frames it is nowhere, drawn
+	 * or not. RunToVBlank gives it again at the start of every frame. */
+	g_core->GetHuC6260()->SetBuffer(NULL);
 
+	GG_Runtime_Info info;
+	g_core->GetRuntimeInfo(info);
+	int w = info.screen_width, h = info.screen_height;
+	if (w < 1) w = 1;
+	if (h < 1) h = 1;
+	if (w > FB_W) w = FB_W;
+	if (h > FB_H) h = FB_H;
+	g_vwidth = w;
+	g_vheight = h;
 	if (g_render)
 	{
-		GG_Runtime_Info info;
-		g_core->GetRuntimeInfo(info);
-		int w = info.screen_width, h = info.screen_height;
-		if (w < 1) w = 1;
-		if (h < 1) h = 1;
-		if (w > FB_W) w = FB_W;
-		if (h > FB_H) h = FB_H;
 		const uint8_t *src = g_frame;
 		for (int i = 0; i < w * h; i++, src += 4)
 			g_videoOut[i] = (uint32_t)src[2] | ((uint32_t)src[1] << 8) | ((uint32_t)src[0] << 16) | 0xff000000u;
-		g_vwidth = w;
-		g_vheight = h;
 	}
 }
 

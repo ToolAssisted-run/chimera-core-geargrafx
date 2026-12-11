@@ -143,9 +143,10 @@ int main(int argc, char **argv)
 	if (!wf) { perror(wbxPath); return 1; }
 
 	/* matches waterbox.config memoryLayoutMiB: sbrk, sealed, invisible,
-	 * plain, mmap. Geargrafx's machine is about 20 MiB of objects and the
-	 * adapter's two 4 MiB pictures; big blocks land on the mmap heap. */
-	mb_memory_layout_template layout = { 64u << 20, 4u << 20, 8u << 20, 4u << 20, 128u << 20 };
+	 * plain, mmap. Geargrafx's machine is about 20 MiB of objects; big
+	 * blocks land on the mmap heap. The invisible heap holds three 4 MiB
+	 * pictures: the adapter's two and the HuC6260's scratch one. */
+	mb_memory_layout_template layout = { 64u << 20, 4u << 20, 16u << 20, 4u << 20, 128u << 20 };
 	freader fr = { wf };
 	mb_return r;
 	wbx_create_host(&layout, "core.wbx", file_read, (uintptr_t)&fr, &r);

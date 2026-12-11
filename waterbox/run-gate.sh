@@ -356,8 +356,17 @@ if [ -n "${CHIMERA_ROOT:-}" ] && [ -x "$runner" ] && [ -f "$package" ]; then
 	else
 		report "engine:input-polls" FAIL "inputPolls=${polls:-missing} frames=${frames:-?} lagFrames=${lags:-?}, or counting moved Work RAM; the runner said: $(tail -1 "$work/polls.log" 2> /dev/null)"
 	fi
+	# a state stored after frames run without drawing, as a Turbo seek runs
+	# them, is the one stored after them drawn (Chimera's turbo states check)
+	if "$runner" --project "$work/idle.chimeraProject" "$package" --files "$roms" \
+		--check-turbo-states 100,300 > "$work/turbo.log" 2>&1; then
+		report "engine:turbo-states" PASS "states stored at frames 100 and 300 after frames run undrawn are the drawn ones, byte for byte"
+	else
+		report "engine:turbo-states" FAIL "$(grep "^turbo-states\|turbo states:" "$work/turbo.log" | tr "\n" " ")"
+	fi
 else
 	report "engine:input-polls" SKIP "needs CHIMERA_ROOT with build/dll/chimera-run and build/Cores/geargrafx.chimeraCore"
+	report "engine:turbo-states" SKIP "needs CHIMERA_ROOT with build/dll/chimera-run and build/Cores/geargrafx.chimeraCore"
 fi
 
 echo ""

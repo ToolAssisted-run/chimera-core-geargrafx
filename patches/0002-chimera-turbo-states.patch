@@ -1,0 +1,71 @@
+Chimera: a frame run without drawing leaves the state a frame drawn leaves,
+under GG_CHIMERA (defined only by this repository's build):
+
+- the HuC6260's scratch picture (m_scale_buffer, 4 MiB), which only
+  drawing writes, is memory the adapter gives, which no savestate holds;
+- GeargrafxCore does not keep whether the frame was drawn
+  (m_frame_rendered): only the load detector reads it, and Chimera does
+  not use the load detector.
+
+diff --git a/src/defines.h b/src/defines.h
+index c5b1d9ae..ba298fed 100644
+--- a/src/defines.h
++++ b/src/defines.h
+@@ -119,6 +119,10 @@
+ extern unsigned int gg_chimera_random_seed; /* the power-on seed: a project setting, never the clock */
+ extern bool gg_chimera_no_sgx;              /* the machine is a PC Engine: never a SuperGrafx */
+ extern void gg_chimera_input_read(void);    /* the game read its controller port */
++/* The HuC6260's 4 MiB scratch picture, which only drawing writes, in memory
++ * no savestate holds (a frame run without drawing must leave the state a
++ * frame drawn leaves) */
++extern unsigned char *gg_chimera_scale_buffer;
+ /* How much of a disc image is kept in memory. Every piece kept is in every
+  * savestate, so a long game must not keep the whole disc. */
+ #define GG_CHIMERA_CUE_CACHED_CHUNKS 8
+diff --git a/src/geargrafx_core_inline.h b/src/geargrafx_core_inline.h
+index d08cfb54..38a423d7 100644
+--- a/src/geargrafx_core_inline.h
++++ b/src/geargrafx_core_inline.h
+@@ -38,7 +38,12 @@ INLINE bool GeargrafxCore::RunToVBlank(u8* frame_buffer, s16* sample_buffer, int
+         return false;
+ 
+     m_frame_buffer = frame_buffer;
++#if defined(GG_CHIMERA)
++    /* Not kept: only the load detector reads it, and Chimera does not use
++     * that. Kept, it would put the drawing switch in every savestate. */
++#else
+     m_frame_rendered = render;
++#endif
+ 
+     const bool is_cdrom = m_media->IsCDROMHardwareEnabled();
+     const bool is_sgx = m_media->IsSGX();
+diff --git a/src/huc6260.cpp b/src/huc6260.cpp
+index 36e0e216..ae7c1aea 100644
+--- a/src/huc6260.cpp
++++ b/src/huc6260.cpp
+@@ -50,6 +50,9 @@ HuC6260::HuC6260(HuC6202* huc6202, HuC6280* huc6280, Random* random, LaserActive
+     m_palette = 0;
+     m_speed = HuC6260_SPEED_5_36_MHZ;
+     InitPointer(m_frame_buffer);
++#if defined(GG_CHIMERA)
++    m_scale_buffer = gg_chimera_scale_buffer;
++#endif
+     m_lowpass_enabled = false;
+     m_lowpass_intensity = 1.0f;
+     m_lowpass_cutoff_mhz = 5.0f;
+diff --git a/src/huc6260.h b/src/huc6260.h
+index f7717185..072d2d57 100644
+--- a/src/huc6260.h
++++ b/src/huc6260.h
+@@ -147,7 +147,11 @@ private:
+     s32 m_clock_divider;
+     u16 m_color_table[512] = {};
+     u8* m_frame_buffer;
++#if defined(GG_CHIMERA)
++    u8* m_scale_buffer;
++#else
+     alignas(u16) u8 m_scale_buffer[2048 * 512 * 4] = {};
++#endif
+     u16 m_vce_buffer_1[1024 * 512] = {};
+     u16 m_vce_buffer_2[1024 * 512] = {};
+     s32 m_line_speed[HUC6260_LINES] = {};

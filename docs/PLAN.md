@@ -67,7 +67,7 @@ own code (the BIOS calls games make, its boot screen, the ADPCM and CD audio
 it drives), which only runs with the user's card and a real disc.
 
 **Size.** Small: about 20 MiB of machine; `memoryLayoutMiB` is
-[64, 4, 8, 4, 128]. A savestate of Bonk's Adventure at frame 900, taken
+[64, 4, 16, 4, 128] (16 MiB of invisible heap since 2026-12-11, below). A savestate of Bonk's Adventure at frame 900, taken
 through chimera-run, is 0.9 MiB.
 
 ## 2. Decisions
@@ -298,3 +298,54 @@ frames).
 
 - The LaserActive could come back with the LD-ROM2 pack's 512 KiB PAC BIOS
   and an .mmi disc image to boot it with.
+
+## 2026-12-11: the picture is in no savestate
+
+With Turbo seek on, Chimera runs the frames of a seek without drawing them
+and stores states on the way. A state stored after such frames was not the
+same bytes as one stored after the same frames drawn, though the machine was
+the same, so TAStudio's check of its stored states called it bad. Chimera's
+check (`chimera-run --check-turbo-states`) found four places, all of them
+the picture or a note of whether the frame was drawn:
+
+- the adapter's two pictures (`g_frame`, what Geargrafx draws into, and
+  `g_videoOut`, what Chimera reads), written only on frames drawn;
+- the HuC6260's pointer to where it draws, which RunToVBlank sets to
+  nowhere on a frame run without drawing;
+- GeargrafxCore's `m_frame_rendered`, which only the load detector reads,
+  and this core does not use the load detector.
+
+What changed:
+
+- Both pictures come from `alloc_invisible`: in no state. Every frame drawn
+  writes them whole.
+- `patches/0002-chimera-turbo-states.patch` (under `GG_CHIMERA`): the
+  HuC6260's 4 MiB scratch picture (`m_scale_buffer`, used only to draw a
+  frame whose lines have different dot clocks) is memory the adapter gives
+  from `alloc_invisible`, and `m_frame_rendered` is not kept. The check
+  did not see the scratch picture with the test programs or the games
+  below; it is written only when drawing, so it would differ in a game that
+  changes the dot clock within a frame.
+- After every frame the adapter sets the HuC6260's pointer to nowhere, drawn
+  or not; RunToVBlank gives it again at the start of the next.
+- The picture's size is worked out on every frame, drawn or not.
+- The invisible heap is 16 MiB (`memoryLayoutMiB`, and `run-wbx.c`): the
+  three 4 MiB pictures did not fit in 8. `Init` fails, saying so, if they
+  ever do not.
+
+Nothing the game can read changed. A state stored while playing (every frame
+drawn) is smaller: 847782 to 348070 bytes at frame 299 of the test program.
+`run-gate.sh` runs the check on the test
+program's project (`engine:turbo-states`, frames 100 and 300), as every
+core's test script does (Chimera's docs/gates.md). It failed before the
+change and failed again with `g_videoOut` put back into the state; the
+pictures are on the heap, so the check gives their addresses, not a name.
+With games from the owner's collection (not in CI), the check passed at
+frames 300, 700 and 1199 of an idle movie on Bonk's Adventure, R-Type,
+Devil's Crush and Ninja Spirit, on 1941 - Counter Attack as a SuperGrafx,
+and on Magical Dinosaur Tour with the System Card 3.0 (whose
+picture did not change between frames 300 and 1199 of the idle movie).
+
+Measured: `run-gate.sh` with `CHIMERA_ROOT` 50 ok, 0 failed.
+`run-frontend.sh` 7 ok, 0 failed. Chimera's contract tests on this package:
+0 failed.
