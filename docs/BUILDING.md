@@ -89,7 +89,7 @@ ninja -C build/meson-native && ninja -C build/meson-guest core.wbx
 # native == sandbox == savestate every frame, over this repository's own test
 # programs; the engine tests run too when CHIMERA_ROOT names a Chimera
 # checkout with this package installed
-CHIMERA_ROOT=<chimera> ./waterbox/run-gate.sh       # 54 ok, 0 failed
+CHIMERA_ROOT=<chimera> ./waterbox/run-gate.sh       # 50 ok, 0 failed (48 without CHIMERA_ROOT)
 
 # the package in Chimera's window, headless
 env -u DISPLAY ./waterbox/tests/run-frontend.sh --chimera-root <chimera>   # 7 ok
